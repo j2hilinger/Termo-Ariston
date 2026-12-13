@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- depósito -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M42,30 h24 a8,8 0 0 1 8,8 v32 a8,8 0 0 1 -8,8 h-24 a8,8 0 0 1 -8,-8 v-32 a8,8 0 0 1 8,-8 z" />
+    <!-- tuberías -->
+    <path android:fillColor="#FFFFFF" android:pathData="M45,78 h4 v6 h-4 z M59,78 h4 v6 h-4 z" />
+    <!-- gota caliente -->
+    <path android:fillColor="#E8590C"
+        android:pathData="M54,40 C54,40 45,51 45,57 a9,9 0 0 0 18,0 C63,51 54,40 54,40 z" />
+    <path android:fillColor="#FFD8A8"
+        android:pathData="M50,57 a4,4 0 0 0 4,4 v-2.5 a1.5,1.5 0 0 1 -1.5,-1.5 z" />
+</vector>

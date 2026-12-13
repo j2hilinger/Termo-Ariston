@@ -1,0 +1,65 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Pruebas de la lógica de horarios
+        run: gradle --no-daemon testReleaseUnitTest
+
+      - name: Preparar la firma (secretos FIRMA_JKS y FIRMA_CLAVE)
+        env:
+          FIRMA_JKS: ${{ secrets.FIRMA_JKS }}
+        run: |
+          if [ -n "$FIRMA_JKS" ]; then
+            echo "$FIRMA_JKS" | base64 -d > app/firma.jks
+            echo "Firma propia preparada."
+          else
+            echo "::warning::Faltan los secretos FIRMA_JKS y FIRMA_CLAVE: el APK se firma con una clave temporal y no se podrá instalar encima de la versión anterior."
+          fi
+
+      - name: Compilar APK
+        env:
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Borrar la clave del equipo de compilación
+        if: always()
+        run: rm -f app/firma.jks
+
+      - name: Preparar archivo
+        run: cp app/build/outputs/apk/release/app-release.apk TermoAriston.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TermoAriston-apk
+          path: TermoAriston.apk
+
+      - name: Publicar en «Releases» (para descargarlo desde el móvil)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Termo Ariston 1.0.${{ github.run_number }}
+          files: TermoAriston.apk
+          make_latest: true
