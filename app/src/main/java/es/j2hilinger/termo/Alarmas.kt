@@ -73,6 +73,7 @@ class AlarmaReceiver : BroadcastReceiver() {
 class ArranqueReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Alarmas.reprogramar(ctx)
+        Vigilancia.programar(ctx)
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val cfg = Almacen(ctx).config()
         if (cfg.programacionActiva && cfg.aplicarAlEncender && cfg.cuentaCompleta) {

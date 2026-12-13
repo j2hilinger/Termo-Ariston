@@ -33,9 +33,11 @@ import kotlin.math.abs
 
 /** Pone en cola el envío de una consigna. Una orden nueva sustituye a la que estuviera pendiente. */
 object Envio {
-    private const val TRABAJO = "envio_consigna"
+    const val TRABAJO = "envio_consigna"
 
     fun encolar(ctx: Context, temp: Int, motivo: String) {
+        // Lo que el termo debe tener a partir de ahora: la vigilancia compara con esto.
+        Almacen(ctx).guardarEsperada(Esperada(temp, System.currentTimeMillis(), motivo))
         val peticion = OneTimeWorkRequestBuilder<EnvioWorker>()
             .setInputData(workDataOf("temp" to temp, "motivo" to motivo))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

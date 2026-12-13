@@ -33,6 +33,8 @@ class Almacen(ctx: Context) {
             notificarExitos = p.getBoolean("notificar_exitos", false),
             tempMin = p.getInt("temp_min", 40),
             tempMax = p.getInt("temp_max", 80),
+            vigilar = p.getBoolean("vigilar", true),
+            intervaloVigilancia = p.getInt("intervalo_vigilancia", 30),
             eventos = eventosDesdeJson(p.getString("eventos", "[]") ?: "[]"),
         )
     }
@@ -50,6 +52,8 @@ class Almacen(ctx: Context) {
             .putBoolean("notificar_exitos", c.notificarExitos)
             .putInt("temp_min", c.tempMin)
             .putInt("temp_max", c.tempMax)
+            .putBoolean("vigilar", c.vigilar)
+            .putInt("intervalo_vigilancia", c.intervaloVigilancia)
             .putString("eventos", eventosAJson(Horario.ordenar(c.eventos)))
             .commit()
     }
@@ -87,6 +91,28 @@ class Almacen(ctx: Context) {
         val o = JSONObject().put("hora", u.hora).put("temp", u.temp).put("motivo", u.motivo)
             .put("ok", u.ok).put("detalle", u.detalle)
         p.edit().putString("ultimo_envio", o.toString()).commit()
+    }
+
+    fun esperada(): Esperada? {
+        val s = p.getString("esperada", null) ?: return null
+        val o = JSONObject(s)
+        return Esperada(o.getInt("temp"), o.getLong("hora"), o.optString("motivo"))
+    }
+
+    fun guardarEsperada(e: Esperada) {
+        p.edit().putString("esperada", JSONObject().put("temp", e.temp).put("hora", e.hora)
+            .put("motivo", e.motivo).toString()).commit()
+    }
+
+    fun ultimaVigilancia(): ResultadoVigilancia? {
+        val s = p.getString("vigilancia", null) ?: return null
+        val o = JSONObject(s)
+        return ResultadoVigilancia(o.getLong("hora"), o.optString("texto"), o.optBoolean("ok"))
+    }
+
+    fun guardarVigilancia(r: ResultadoVigilancia) {
+        p.edit().putString("vigilancia", JSONObject().put("hora", r.hora).put("texto", r.texto)
+            .put("ok", r.ok).toString()).commit()
     }
 
     var proximaAlarma: Long

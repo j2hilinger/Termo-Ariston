@@ -29,6 +29,7 @@ Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila un APK n
 - El envío pasa el termo a **Manual** si hace falta (solo en manual obedece la temperatura fijada), fija la consigna, espera 20 s y **comprueba** que el termo la ha aceptado.
 - Si no hay conexión o el servidor falla, **reintenta** solo (a 1, 2, 4 y 8 minutos) y, si no lo consigue, te avisa con una notificación.
 - Si el móvil estaba apagado a la hora de un cambio, al encenderlo aplica la consigna que corresponde.
+- **Vigilancia** (activada por defecto, cada 30 min; se puede cambiar en Ajustes): la app lee el termo y comprueba que tiene la última consigna que mandó ella (del programa o un cambio inmediato) y que sigue en Manual. Si alguien la ha cambiado desde la app oficial o desde el propio termo, **la vuelve a poner y te avisa** con una notificación. Con la programación en pausa, la vigilancia también se detiene.
 - **Cambio inmediato**: envía una consigna en el momento. Se mantiene hasta el siguiente cambio programado.
 - **Programación activa**: si la desactivas, la app no envía nada automático. Al volver a activarla, aplica la consigna que toca.
 - **Registro** (icono de lista): todo lo que ha hecho la app.

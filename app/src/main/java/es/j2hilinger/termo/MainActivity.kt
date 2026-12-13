@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Notificaciones.crearCanales(this)
         Alarmas.reprogramar(this)          // por si el sistema borró la alarma (app forzada a detenerse…)
+        Vigilancia.programar(this)
         setContent { TemaTermo { App() } }
     }
 }

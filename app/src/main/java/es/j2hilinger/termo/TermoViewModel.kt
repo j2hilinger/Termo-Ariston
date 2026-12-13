@@ -19,6 +19,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
     var cfg by mutableStateOf(alm.config()); private set
     var estado by mutableStateOf(alm.estado()); private set
     var ultimoEnvio by mutableStateOf(alm.ultimoEnvio()); private set
+    var ultimaVigilancia by mutableStateOf(alm.ultimaVigilancia()); private set
     var leyendo by mutableStateOf(false); private set
     var mensaje by mutableStateOf<String?>(null)
     var preguntaAplicar by mutableStateOf<Int?>(null)
@@ -31,6 +32,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
     fun recargar() {
         estado = alm.estado()
         ultimoEnvio = alm.ultimoEnvio()
+        ultimaVigilancia = alm.ultimaVigilancia()
     }
 
     private fun guardar(nuevo: Config) {
@@ -38,6 +40,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
         alm.guardar(ordenado)
         cfg = ordenado
         Alarmas.reprogramar(ctx)
+        Vigilancia.programar(ctx)
     }
 
     // -- programa -------------------------------------------------------------

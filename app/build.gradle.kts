@@ -4,8 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// En GitHub Actions cada compilación sube el número de versión.
-val numeroCompilacion = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// El número de versión crece con el tiempo (minutos desde 2025), en el PC y en GitHub Actions,
+// para que cada APK nuevo se pueda instalar encima del anterior.
+val codigoVersion = ((System.currentTimeMillis() / 60_000L) - 29_000_000L).toInt()
+val numeroCompilacion = System.getenv("GITHUB_RUN_NUMBER") ?: "local"
 
 android {
     namespace = "es.j2hilinger.termo"
@@ -15,8 +17,8 @@ android {
         applicationId = "es.j2hilinger.termo"
         minSdk = 26
         targetSdk = 35
-        versionCode = numeroCompilacion
-        versionName = "1.0.$numeroCompilacion"
+        versionCode = codigoVersion
+        versionName = "1.1 ($numeroCompilacion)"
     }
 
     // Firma propia: la clave NO está en el repositorio. En GitHub Actions llega por los secretos

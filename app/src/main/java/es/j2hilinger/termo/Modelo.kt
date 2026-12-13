@@ -40,6 +40,8 @@ data class Config(
     val notificarExitos: Boolean = false,
     val tempMin: Int = 40,
     val tempMax: Int = 80,
+    val vigilar: Boolean = true,            // comprobar cada cierto tiempo que nadie ha cambiado la consigna
+    val intervaloVigilancia: Int = 30,      // minutos (Android no permite menos de 15)
     val eventos: List<Evento> = emptyList(),
 ) {
     val cuentaCompleta: Boolean get() = usuario.isNotBlank() && clave.isNotEmpty() && gateway.isNotBlank()
@@ -56,6 +58,11 @@ data class EstadoTermo(
 )
 
 data class UltimoEnvio(val hora: Long, val temp: Int, val motivo: String, val ok: Boolean, val detalle: String)
+
+/** La última consigna que ha mandado la app (del programa o un cambio inmediato). */
+data class Esperada(val temp: Int, val hora: Long, val motivo: String)
+
+data class ResultadoVigilancia(val hora: Long, val texto: String, val ok: Boolean)
 
 data class Dispositivo(val gw: String, val nombre: String, val wheType: Int?)
 
@@ -144,6 +151,21 @@ object Horario {
         val h = m / 60
         if (h < 24) return "dentro de $h h ${String.format(Locale.ROOT, "%02d", m % 60)} min"
         return "dentro de ${h / 24} d ${h % 24} h"
+    }
+
+    /**
+     * Compara el estado leído con la consigna que debería tener. Devuelve qué está mal
+     * (para el aviso) o null si todo está bien.
+     */
+    fun discrepancia(estado: EstadoTermo, objetivo: Int, exigirManual: Boolean): String? {
+        val c = estado.consigna
+        val consignaMal = c != null && kotlin.math.abs(c - objetivo) >= 0.6
+        val modoMal = exigirManual && estado.modo != null && estado.modo != MODO_MANUAL
+        if (!consignaMal && !modoMal) return null
+        return buildList {
+            if (consignaMal) add("la consigna estaba en ${grados(c)}")
+            if (modoMal) add("el modo era «${textoModo(estado.modo)}»")
+        }.joinToString(" y ")
     }
 
     fun describir(t: LocalDateTime, e: Evento) = "${DIAS_LARGO[t.dayOfWeek.value - 1]} a las ${e.horaTexto}"

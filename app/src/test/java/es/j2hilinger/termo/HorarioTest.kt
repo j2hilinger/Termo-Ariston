@@ -64,4 +64,16 @@ class HorarioTest {
         val vuelta = Almacen.eventosDesdeJson(Almacen.eventosAJson(ev))
         assertEquals(Horario.ordenar(ev), vuelta)
     }
+
+    @Test fun vigilanciaDetectaCambios() {
+        val bien = EstadoTermo(agua = 55.0, consigna = 80.0, modo = MODO_MANUAL)
+        assertNull(Horario.discrepancia(bien, 80, exigirManual = true))
+        val otraConsigna = bien.copy(consigna = 50.0)
+        assertEquals("la consigna estaba en 50 °C", Horario.discrepancia(otraConsigna, 80, true))
+        val otroModo = bien.copy(modo = 5)
+        assertEquals("el modo era «Programa del termo»", Horario.discrepancia(otroModo, 80, true))
+        assertNull(Horario.discrepancia(otroModo, 80, exigirManual = false))
+        assertTrue(Horario.discrepancia(otraConsigna.copy(modo = 5), 80, true)!!.contains(" y "))
+        assertNull(Horario.discrepancia(bien.copy(consigna = null), 80, true))   // sin dato: no se toca
+    }
 }

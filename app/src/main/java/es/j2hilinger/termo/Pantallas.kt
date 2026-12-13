@@ -268,14 +268,14 @@ private fun TarjetaTermo(vm: TermoViewModel) {
 }
 
 @Composable
-private fun Paso(valor: Int, min: Int, max: Int, sufijo: String = " °C", alCambiar: (Int) -> Unit) {
+private fun Paso(valor: Int, min: Int, max: Int, sufijo: String = " °C", paso: Int = 1, alCambiar: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(onClick = { alCambiar((valor - 1).coerceIn(min, max)) }, enabled = valor > min) {
+        FilledTonalButton(onClick = { alCambiar((valor - paso).coerceIn(min, max)) }, enabled = valor > min) {
             Text("−", fontSize = 18.sp)
         }
         Text("$valor$sufijo", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
             modifier = Modifier.width(84.dp))
-        FilledTonalButton(onClick = { alCambiar((valor + 1).coerceIn(min, max)) }, enabled = valor < max) {
+        FilledTonalButton(onClick = { alCambiar((valor + paso).coerceIn(min, max)) }, enabled = valor < max) {
             Text("+", fontSize = 18.sp)
         }
     }
@@ -326,6 +326,18 @@ private fun TarjetaProgramacion(vm: TermoViewModel, ahora: LocalDateTime) {
                     color = if (u.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
             }
+            val vig = vm.ultimaVigilancia
+            Text(
+                when {
+                    !cfg.vigilar -> "Vigilancia desactivada."
+                    !cfg.programacionActiva -> "Vigilancia en pausa (programación desactivada)."
+                    vig == null -> "Vigilancia cada ${cfg.intervaloVigilancia} min: aún sin comprobar."
+                    else -> "Vigilancia cada ${cfg.intervaloVigilancia} min · ${hora(vig.hora)}: ${vig.texto}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (vig == null || vig.ok || !cfg.vigilar) MaterialTheme.colorScheme.onSurfaceVariant
+                else Color(0xFFB45309),
+            )
             GraficoSemana(cfg, ahora, Modifier.padding(top = 6.dp))
         }
     }
@@ -552,6 +564,8 @@ fun PantallaAjustes(vm: TermoViewModel, volver: () -> Unit) {
     var exitos by rememberSaveable { mutableStateOf(cfg.notificarExitos) }
     var tMin by rememberSaveable { mutableIntStateOf(cfg.tempMin) }
     var tMax by rememberSaveable { mutableIntStateOf(cfg.tempMax) }
+    var vigilar by rememberSaveable { mutableStateOf(cfg.vigilar) }
+    var intervalo by rememberSaveable { mutableIntStateOf(cfg.intervaloVigilancia) }
     var diagnostico by remember { mutableStateOf<String?>(null) }
     var refresco by remember { mutableIntStateOf(0) }
     val pedirNotificaciones = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresco++ }
@@ -569,6 +583,7 @@ fun PantallaAjustes(vm: TermoViewModel, volver: () -> Unit) {
                 usuario = usuario.trim(), gateway = gw.trim(), nombreTermo = nombre.trim(),
                 forzarManual = forzarManual, verificar = verificar, aplicarAlEncender = alEncender,
                 notificarExitos = exitos, tempMin = tMin, tempMax = tMax,
+                vigilar = vigilar, intervaloVigilancia = intervalo,
             ),
             clave,
         )
@@ -641,6 +656,12 @@ fun PantallaAjustes(vm: TermoViewModel, volver: () -> Unit) {
             FilaInterruptor("Comprobar que el termo acepta cada consigna", verificar) { verificar = it }
             FilaInterruptor("Al encender el móvil, aplicar la consigna que toca", alEncender) { alEncender = it }
             FilaInterruptor("Avisar también cuando el envío sale bien", exitos) { exitos = it }
+            FilaInterruptor("Vigilar la consigna: si alguien la cambia, volver a poner la programada y avisar",
+                vigilar) { vigilar = it }
+            if (vigilar) {
+                Text("Comprobar cada")
+                Paso(intervalo, 15, 120, sufijo = " min", paso = 15) { intervalo = it }
+            }
             Text("Consigna mínima")
             Paso(tMin, 20, tMax - 1) { tMin = it }
             Text("Consigna máxima")
