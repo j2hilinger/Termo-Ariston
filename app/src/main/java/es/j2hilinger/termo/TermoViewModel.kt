@@ -22,7 +22,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
     var ultimaVigilancia by mutableStateOf(alm.ultimaVigilancia()); private set
     var leyendo by mutableStateOf(false); private set
     var mensaje by mutableStateOf<String?>(null)
-    var preguntaAplicar by mutableStateOf<Int?>(null)
+    var preguntaAplicar by mutableStateOf<String?>(null)
 
     init {
         if (cfg.cuentaCompleta) actualizarEstado(silencioso = true)
@@ -48,13 +48,13 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
         val lista = if (editando) cfg.eventos.map { if (it.id == e.id) e else it } else cfg.eventos + e
         guardar(cfg.copy(eventos = lista))
         Registro.anotar(ctx, (if (editando) "Modificado" else "Añadido") +
-            ": ${e.horaTexto} → ${e.temp} °C (${e.dias.sorted().joinToString("") { DIAS_CORTO[it] }})" +
+            ": ${e.horaTexto} → ${e.descripcion} (${e.dias.sorted().joinToString("") { DIAS_CORTO[it] }})" +
             if (e.activo) "." else ", inactivo.")
     }
 
     fun borrarEvento(e: Evento) {
         guardar(cfg.copy(eventos = cfg.eventos.filter { it.id != e.id }))
-        Registro.anotar(ctx, "Eliminado el cambio de las ${e.horaTexto} (${e.temp} °C).")
+        Registro.anotar(ctx, "Eliminado el cambio de las ${e.horaTexto} (${e.descripcion}).")
     }
 
     /** Devuelve un mensaje de error si choca con otro cambio activo. */
@@ -81,8 +81,19 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
             mensaje = "Primero configura la cuenta en Ajustes."
             return
         }
-        Envio.encolar(ctx, temp, "orden manual")
+        Envio.encolar(ctx, Objetivo(true, temp), "orden manual")
         mensaje = "Enviando $temp °C al termo…"
+    }
+
+    /** Encender o apagar a mano. Al encender se conserva la última consigna enviada. */
+    fun encenderApagar(encender: Boolean) {
+        if (!cfg.cuentaCompleta) {
+            mensaje = "Primero configura la cuenta en Ajustes."
+            return
+        }
+        val temp = alm.esperada()?.objetivo?.temp ?: estado.consigna?.toInt()
+        Envio.encolar(ctx, Objetivo(encender, temp), "orden manual")
+        mensaje = if (encender) "Encendiendo el termo…" else "Apagando el termo…"
     }
 
     fun aplicarPrograma() {
@@ -91,7 +102,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val t = Alarmas.aplicarVigente(ctx, "orden manual")
-        mensaje = if (t == null) "No hay ningún cambio programado activo." else "Enviando $t °C (lo que toca ahora)…"
+        mensaje = if (t == null) "No hay ningún cambio programado activo." else "Enviando: ${t.descripcion} (lo que toca ahora)…"
     }
 
     fun actualizarEstado(silencioso: Boolean = false) {
@@ -133,7 +144,7 @@ class TermoViewModel(app: Application) : AndroidViewModel(app) {
         if (cfg.cuentaCompleta) {
             actualizarEstado(silencioso = true)
             if (!antes && cfg.programacionActiva) {
-                preguntaAplicar = Horario.vigente(cfg.eventos, LocalDateTime.now())?.second?.temp
+                preguntaAplicar = Horario.vigente(cfg.eventos, LocalDateTime.now())?.objetivo?.descripcion
             }
         }
     }

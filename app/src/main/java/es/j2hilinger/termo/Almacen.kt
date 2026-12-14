@@ -83,12 +83,13 @@ class Almacen(ctx: Context) {
     fun ultimoEnvio(): UltimoEnvio? {
         val s = p.getString("ultimo_envio", null) ?: return null
         val o = JSONObject(s)
-        return UltimoEnvio(o.getLong("hora"), o.getInt("temp"), o.optString("motivo"), o.getBoolean("ok"),
-            o.optString("detalle"))
+        // Las versiones anteriores guardaban solo la temperatura.
+        val texto = o.optString("texto").ifEmpty { if (o.has("temp")) "${o.getInt("temp")} °C" else "—" }
+        return UltimoEnvio(o.getLong("hora"), texto, o.optString("motivo"), o.getBoolean("ok"), o.optString("detalle"))
     }
 
     fun guardarUltimoEnvio(u: UltimoEnvio) {
-        val o = JSONObject().put("hora", u.hora).put("temp", u.temp).put("motivo", u.motivo)
+        val o = JSONObject().put("hora", u.hora).put("texto", u.texto).put("motivo", u.motivo)
             .put("ok", u.ok).put("detalle", u.detalle)
         p.edit().putString("ultimo_envio", o.toString()).commit()
     }
@@ -96,12 +97,14 @@ class Almacen(ctx: Context) {
     fun esperada(): Esperada? {
         val s = p.getString("esperada", null) ?: return null
         val o = JSONObject(s)
-        return Esperada(o.getInt("temp"), o.getLong("hora"), o.optString("motivo"))
+        val temp = if (o.has("temp") && !o.isNull("temp")) o.getInt("temp") else null
+        return Esperada(Objetivo(o.optBoolean("encendido", true), temp), o.getLong("hora"), o.optString("motivo"))
     }
 
     fun guardarEsperada(e: Esperada) {
-        p.edit().putString("esperada", JSONObject().put("temp", e.temp).put("hora", e.hora)
-            .put("motivo", e.motivo).toString()).commit()
+        val o = JSONObject().put("encendido", e.objetivo.encendido).put("hora", e.hora).put("motivo", e.motivo)
+        e.objetivo.temp?.let { o.put("temp", it) }
+        p.edit().putString("esperada", o.toString()).commit()
     }
 
     fun ultimaVigilancia(): ResultadoVigilancia? {
@@ -127,7 +130,7 @@ class Almacen(ctx: Context) {
             for (e in eventos) {
                 a.put(JSONObject().put("hora", e.horaTexto).put("temp", e.temp)
                     .put("dias", JSONArray(e.dias.sorted())).put("activo", e.activo)
-                    .put("nota", e.nota).put("id", e.id))
+                    .put("nota", e.nota).put("id", e.id).put("accion", e.accion.clave))
             }
             return a.toString()
         }
@@ -143,7 +146,8 @@ class Almacen(ctx: Context) {
                     val dias = (0 until dj.length()).map { dj.getInt(it) }.filter { it in 0..6 }.toSet()
                     if (h !in 0..23 || m !in 0..59 || dias.isEmpty()) continue
                     res += Evento(h, m, o.getInt("temp"), dias, o.optBoolean("activo", true),
-                        o.optString("nota", ""), o.optLong("id", Evento.nuevoId()))
+                        o.optString("nota", ""), o.optLong("id", Evento.nuevoId()),
+                        Accion.de(o.optString("accion", "consigna")))
                 } catch (_: Exception) {
                 }
             }

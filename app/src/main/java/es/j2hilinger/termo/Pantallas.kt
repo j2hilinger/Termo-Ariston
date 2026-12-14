@@ -49,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +108,27 @@ import kotlin.math.roundToInt
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
 private fun hora(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(HHMM)
+
+private val GRIS_APAGADO = Color(0xFF8A9099)
+private val VERDE_ENCENDIDO = Color(0xFF15803D)
+
+fun colorObjetivo(o: Objetivo, tmin: Int, tmax: Int): Color = when {
+    !o.encendido -> GRIS_APAGADO
+    o.temp == null -> VERDE_ENCENDIDO
+    else -> colorTemperatura(o.temp, tmin, tmax)
+}
+
+fun etiquetaTramo(o: Objetivo): String = when {
+    !o.encendido -> "OFF"
+    o.temp == null -> "ON"
+    else -> "${o.temp}°"
+}
+
+fun colorEvento(e: Evento, tmin: Int, tmax: Int): Color = when (e.accion) {
+    Accion.CONSIGNA -> colorTemperatura(e.temp, tmin, tmax)
+    Accion.ENCENDER -> VERDE_ENCENDIDO
+    Accion.APAGAR -> GRIS_APAGADO
+}
 
 fun colorTemperatura(t: Int, tmin: Int, tmax: Int): Color {
     val azul = Color(0xFF2563EB)
@@ -204,7 +226,7 @@ fun PantallaPrincipal(vm: TermoViewModel, irAjustes: () -> Unit, irRegistro: () 
         AlertDialog(
             onDismissRequest = { vm.preguntaAplicar = null },
             title = { Text("Aplicar el programa") },
-            text = { Text("Según el programa, ahora tocan $t °C. ¿Enviarlo ya al termo?") },
+            text = { Text("Según el programa, ahora toca: $t. ¿Enviarlo ya al termo?") },
             confirmButton = {
                 TextButton(onClick = { vm.preguntaAplicar = null; vm.aplicarPrograma() }) { Text("Enviar") }
             },
@@ -294,6 +316,10 @@ private fun TarjetaManual(vm: TermoViewModel) {
                 Spacer(Modifier.weight(1f))
                 Button(onClick = { vm.enviar(tt) }) { Text("Enviar") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.encenderApagar(true) }) { Text("Encender") }
+                OutlinedButton(onClick = { vm.encenderApagar(false) }) { Text("Apagar") }
+            }
             TextButton(onClick = { vm.aplicarPrograma() }) { Text("Aplicar lo que toca según el programa") }
             Text("Se mantiene hasta el siguiente cambio programado.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -315,13 +341,13 @@ private fun TarjetaProgramacion(vm: TermoViewModel, ahora: LocalDateTime) {
                 when {
                     !cfg.programacionActiva -> "En pausa: no se envían cambios automáticos."
                     prox == null -> "Sin cambios programados."
-                    else -> "Próximo: ${Horario.describir(prox.first, prox.second)} → ${prox.second.temp} °C " +
+                    else -> "Próximo: ${Horario.describir(prox.first, prox.second)} → ${prox.second.descripcion} " +
                         "(${Horario.textoFalta(Duration.between(ahora, prox.first))})"
                 }
             )
             vm.ultimoEnvio?.let { u ->
                 Text(
-                    "Último envío ${hora(u.hora)}: ${u.temp} °C " + if (u.ok) "✔" else "✖ ${u.detalle}",
+                    "Último envío ${hora(u.hora)}: ${u.texto} " + if (u.ok) "✔" else "✖ ${u.detalle}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (u.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
@@ -369,7 +395,7 @@ fun GraficoSemana(cfg: Config, ahora: LocalDateTime, modifier: Modifier = Modifi
             val r = medidor.measure(DIAS_LARGO[d].take(3).replaceFirstChar { it.uppercase() }, estiloPeq)
             drawText(r, topLeft = Offset(0f, y0 + d * fila + (fila - r.size.height) / 2f))
         }
-        for ((inicio, finSeg, temp) in segs) {
+        for ((inicio, finSeg, objetivo) in segs) {
             var a = inicio
             while (a < finSeg) {
                 val dia = a / 1440
@@ -378,9 +404,9 @@ fun GraficoSemana(cfg: Config, ahora: LocalDateTime, modifier: Modifier = Modifi
                 val xb = x0 + (fin - dia * 1440) * px
                 val ya = y0 + dia * fila + 1.5.dp.toPx()
                 val alto = fila - 3.dp.toPx()
-                val color = colorTemperatura(temp, cfg.tempMin, cfg.tempMax)
+                val color = colorObjetivo(objetivo, cfg.tempMin, cfg.tempMax)
                 drawRect(if (pausa) color.copy(alpha = 0.35f) else color, Offset(xa, ya), Size(xb - xa - 1f, alto))
-                val r = medidor.measure("$temp°", estiloTemp)
+                val r = medidor.measure(etiquetaTramo(objetivo), estiloTemp)
                 if (xb - xa > r.size.width + 6) {
                     drawText(r, topLeft = Offset((xa + xb - r.size.width) / 2f, ya + (alto - r.size.height) / 2f))
                 }
@@ -405,10 +431,11 @@ private fun ItemEvento(e: Evento, cfg: Config, onClick: () -> Unit, onActivo: ()
                     Spacer(Modifier.width(12.dp))
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(colorTemperatura(e.temp, cfg.tempMin, cfg.tempMax).copy(alpha = atenuado))
+                            .background(colorEvento(e, cfg.tempMin, cfg.tempMax).copy(alpha = atenuado))
                             .padding(horizontal = 10.dp, vertical = 2.dp)
                     ) {
-                        Text("${e.temp} °C", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(if (e.accion == Accion.CONSIGNA) "${e.temp} °C" else e.accion.texto,
+                            color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -464,6 +491,7 @@ private fun DialogoEvento(
     }
     val reloj = rememberTimePickerState(initialHour = base.hora, initialMinute = base.minuto, is24Hour = true)
     var temp by remember { mutableIntStateOf(base.temp.coerceIn(cfg.tempMin, cfg.tempMax)) }
+    var accion by remember { mutableStateOf(base.accion) }
     var dias by remember { mutableStateOf(base.dias) }
     var nota by remember { mutableStateOf(base.nota) }
     var activo by remember { mutableStateOf(base.activo) }
@@ -475,13 +503,27 @@ private fun DialogoEvento(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimeInput(state = reloj)
-                Text("Consigna", style = MaterialTheme.typography.labelLarge)
-                Paso(temp, cfg.tempMin, cfg.tempMax) { temp = it }
-                Slider(
-                    value = temp.toFloat(),
-                    onValueChange = { temp = it.roundToInt() },
-                    valueRange = cfg.tempMin.toFloat()..cfg.tempMax.toFloat(),
-                )
+                Text("Qué hacer", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (a in Accion.entries) {
+                        FilterChip(selected = accion == a, onClick = { accion = a }, label = { Text(a.texto) })
+                    }
+                }
+                when (accion) {
+                    Accion.CONSIGNA -> {
+                        Text("Consigna (si está apagado, lo enciende)", style = MaterialTheme.typography.labelLarge)
+                        Paso(temp, cfg.tempMin, cfg.tempMax) { temp = it }
+                        Slider(
+                            value = temp.toFloat(),
+                            onValueChange = { temp = it.roundToInt() },
+                            valueRange = cfg.tempMin.toFloat()..cfg.tempMax.toFloat(),
+                        )
+                    }
+                    Accion.ENCENDER -> Text("Enciende el termo con la última consigna que tuviera.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Accion.APAGAR -> Text("Apaga el termo hasta el siguiente cambio que lo encienda.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Días", style = MaterialTheme.typography.labelLarge)
                 SelectorDias(dias) { dias = it }
                 Row {
@@ -500,7 +542,7 @@ private fun DialogoEvento(
         },
         confirmButton = {
             TextButton(onClick = {
-                val e = Evento(reloj.hour, reloj.minute, temp, dias, activo, nota.trim(), base.id)
+                val e = Evento(reloj.hour, reloj.minute, temp, dias, activo, nota.trim(), base.id, accion)
                 val problema = if (dias.isEmpty()) "Marca al menos un día." else Horario.conflicto(cfg.eventos, e, inicial?.id)
                 if (problema != null) {
                     error = problema

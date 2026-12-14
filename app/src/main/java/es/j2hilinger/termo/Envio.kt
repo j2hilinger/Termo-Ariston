@@ -29,27 +29,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
-/** Pone en cola el envío de una consigna. Una orden nueva sustituye a la que estuviera pendiente. */
+/** Pone en cola una orden para el termo. Una orden nueva sustituye a la que estuviera pendiente. */
 object Envio {
     const val TRABAJO = "envio_consigna"
 
-    fun encolar(ctx: Context, temp: Int, motivo: String) {
+    fun encolar(ctx: Context, objetivo: Objetivo, motivo: String) {
         // Lo que el termo debe tener a partir de ahora: la vigilancia compara con esto.
-        Almacen(ctx).guardarEsperada(Esperada(temp, System.currentTimeMillis(), motivo))
+        Almacen(ctx).guardarEsperada(Esperada(objetivo, System.currentTimeMillis(), motivo))
         val peticion = OneTimeWorkRequestBuilder<EnvioWorker>()
-            .setInputData(workDataOf("temp" to temp, "motivo" to motivo))
+            .setInputData(workDataOf("encendido" to objetivo.encendido, "temp" to (objetivo.temp ?: -1), "motivo" to motivo))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(TRABAJO, ExistingWorkPolicy.REPLACE, peticion)
-        Registro.anotar(ctx, "Orden en cola: $temp °C ($motivo).")
+        Registro.anotar(ctx, "Orden en cola: ${objetivo.descripcion} ($motivo).")
     }
 }
 
-/** Envía la consigna: pasa a MANUAL si hace falta, fija la temperatura y comprueba. Reintenta si falla. */
+/**
+ * Lleva el termo al estado pedido: lo enciende o apaga si hace falta, pasa a Manual y fija la
+ * consigna, y luego comprueba. Reintenta si falla.
+ */
 class EnvioWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     companion object {
@@ -59,63 +61,80 @@ class EnvioWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val temp = inputData.getInt("temp", -1)
+        val objetivo = Objetivo(
+            inputData.getBoolean("encendido", true),
+            inputData.getInt("temp", -1).takeIf { it >= 0 },
+        )
         val motivo = inputData.getString("motivo") ?: ""
         val alm = Almacen(ctx)
         val cfg = alm.config()
         val intento = runAttemptCount + 1
-        if (temp < 0) return@withContext Result.failure()
         if (!cfg.cuentaCompleta) {
-            fallo(alm, temp, motivo, "falta configurar la cuenta de Ariston NET")
+            fallo(alm, objetivo, motivo, "falta configurar la cuenta de Ariston NET")
             return@withContext Result.failure()
         }
-        Registro.anotar(ctx, "Enviando $temp °C ($motivo)" + if (intento > 1) " · intento $intento" else "")
+        Registro.anotar(ctx, "Enviando: ${objetivo.descripcion} ($motivo)" + if (intento > 1) " · intento $intento" else "")
         try {
             val api = AristonApi(cfg.usuario, Cifrado.descifrar(cfg.clave))
             var estado = api.leerEstado(cfg.gateway)
-            if (cfg.forzarManual && estado.modo != null && estado.modo != MODO_MANUAL) {
-                Registro.anotar(ctx, "El termo está en modo «${textoModo(estado.modo)}» → se pasa a Manual.")
-                api.ponerModo(cfg.gateway, MODO_MANUAL)
+            if (!objetivo.encendido) {
+                if (estado.encendido != false) {
+                    api.ponerEncendido(cfg.gateway, false)
+                    Registro.anotar(ctx, "Orden enviada: apagar.")
+                } else {
+                    Registro.anotar(ctx, "El termo ya estaba apagado.")
+                }
+            } else {
+                if (estado.encendido != true) {
+                    api.ponerEncendido(cfg.gateway, true)
+                    Registro.anotar(ctx, "Orden enviada: encender.")
+                }
+                objetivo.temp?.let { temp ->
+                    if (cfg.forzarManual && estado.modo != null && estado.modo != MODO_MANUAL) {
+                        Registro.anotar(ctx, "El termo está en modo «${textoModo(estado.modo)}» → se pasa a Manual.")
+                        api.ponerModo(cfg.gateway, MODO_MANUAL)
+                    }
+                    api.ponerTemperatura(cfg.gateway, temp)
+                    Registro.anotar(ctx, "Orden enviada: consigna $temp °C.")
+                }
             }
-            api.ponerTemperatura(cfg.gateway, temp)
-            Registro.anotar(ctx, "Orden enviada: consigna $temp °C.")
             if (cfg.verificar) {
                 delay(ESPERA_VERIFICACION_MS)
                 estado = api.leerEstado(cfg.gateway)
-                val c = estado.consigna
-                if (c == null || abs(c - temp) >= 0.6) {
+                Horario.discrepancia(estado, objetivo, cfg.forzarManual)?.let { problema ->
                     alm.guardarEstado(estado)
-                    throw ErrorTermo("tras enviarla, el termo sigue indicando ${grados(c)}")
+                    throw ErrorTermo("tras la orden, $problema")
                 }
             }
             alm.guardarEstado(estado.copy(leido = System.currentTimeMillis()))
-            alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), temp, motivo, true, ""))
-            Registro.anotar(ctx, "✔ Consigna de $temp °C aplicada" + if (cfg.verificar) " y comprobada." else ".")
-            if (cfg.notificarExitos) Notificaciones.aviso(ctx, "Termo a $temp °C", motivo, error = false)
+            alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), objetivo.descripcion, motivo, true, ""))
+            Registro.anotar(ctx, "✔ ${objetivo.frase}" + if (cfg.verificar) " (comprobado)." else ".")
+            if (cfg.notificarExitos) Notificaciones.aviso(ctx, objetivo.frase, motivo, error = false)
             Result.success()
         } catch (e: CancellationException) {
             throw e                     // llegó otra orden más reciente
         } catch (e: ErrorPermanente) {
-            fallo(alm, temp, motivo, e.message ?: "error")
+            fallo(alm, objetivo, motivo, e.message ?: "error")
             Result.failure()
         } catch (e: Exception) {
             val detalle = e.message ?: e.javaClass.simpleName
             if (intento >= MAX_INTENTOS) {
-                fallo(alm, temp, motivo, "$detalle (tras $intento intentos)")
+                fallo(alm, objetivo, motivo, "$detalle (tras $intento intentos)")
                 Result.failure()
             } else {
-                Registro.anotar(ctx, "✖ No se pudo aplicar $temp °C: $detalle. Se reintentará.", "AVISO")
-                alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), temp, motivo, false, "$detalle; reintentando"))
+                Registro.anotar(ctx, "✖ No se pudo dejar el termo ${objetivo.descripcion}: $detalle. Se reintentará.", "AVISO")
+                alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), objetivo.descripcion, motivo, false,
+                    "$detalle; reintentando"))
                 Result.retry()
             }
         }
     }
 
-    private fun fallo(alm: Almacen, temp: Int, motivo: String, detalle: String) {
+    private fun fallo(alm: Almacen, objetivo: Objetivo, motivo: String, detalle: String) {
         val ctx = applicationContext
-        Registro.anotar(ctx, "✖ Se abandona el envío de $temp °C: $detalle", "ERROR")
-        alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), temp, motivo, false, detalle))
-        Notificaciones.aviso(ctx, "No se pudo poner el termo a $temp °C", detalle, error = true)
+        Registro.anotar(ctx, "✖ Se abandona la orden (${objetivo.descripcion}): $detalle", "ERROR")
+        alm.guardarUltimoEnvio(UltimoEnvio(System.currentTimeMillis(), objetivo.descripcion, motivo, false, detalle))
+        Notificaciones.aviso(ctx, "No se pudo dejar el termo ${objetivo.descripcion}", detalle, error = true)
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
@@ -147,7 +166,7 @@ object Notificaciones {
         crearCanales(ctx)
         return NotificationCompat.Builder(ctx, CANAL_PROGRESO)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Enviando la consigna al termo…")
+            .setContentTitle("Enviando la orden al termo…")
             .setOngoing(true)
             .build()
     }

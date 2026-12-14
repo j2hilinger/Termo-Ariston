@@ -15,8 +15,8 @@ import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Cada cierto tiempo lee el termo y comprueba que tiene la última consigna que mandó la app
- * (del programa o un cambio inmediato) y que sigue en Manual. Si alguien la ha cambiado desde
+ * Cada cierto tiempo lee el termo y comprueba que está como lo dejó la app la última vez
+ * (encendido o apagado, consigna y modo Manual). Si alguien la ha cambiado desde
  * la app oficial o desde el propio termo, la vuelve a poner y avisa con una notificación.
  */
 object Vigilancia {
@@ -59,8 +59,8 @@ class VigilanciaWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val ahora = System.currentTimeMillis()
         if (esperada != null && ahora - esperada.hora < 3 * 60_000L) return@withContext Result.success()
         // Si la app aún no ha mandado nada, manda el programa.
-        val objetivo = esperada?.temp
-            ?: Horario.vigente(cfg.eventos, LocalDateTime.now())?.second?.temp
+        val objetivo = esperada?.objetivo
+            ?: Horario.vigente(cfg.eventos, LocalDateTime.now())?.objetivo
             ?: return@withContext Result.success()
 
         try {
@@ -68,11 +68,11 @@ class VigilanciaWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             alm.guardarEstado(estado)
             val problema = Horario.discrepancia(estado, objetivo, cfg.forzarManual)
             if (problema == null) {
-                alm.guardarVigilancia(ResultadoVigilancia(ahora, "todo correcto (${grados(estado.consigna)})", true))
+                alm.guardarVigilancia(ResultadoVigilancia(ahora, "todo correcto (${if (estado.encendido == false) "apagado" else grados(estado.consigna)})", true))
             } else {
-                Registro.anotar(ctx, "Vigilancia: $problema → se vuelve a poner $objetivo °C.", "AVISO")
+                Registro.anotar(ctx, "Vigilancia: $problema → se vuelve a dejar ${objetivo.descripcion}.", "AVISO")
                 Notificaciones.aviso(
-                    ctx, "Termo corregido: vuelve a $objetivo °C",
+                    ctx, "Termo corregido: ${objetivo.descripcion}",
                     "Alguien lo había cambiado: $problema. Se ha vuelto a poner lo programado.", error = true,
                 )
                 alm.guardarVigilancia(ResultadoVigilancia(ahora, "corregido: $problema", false))

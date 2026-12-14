@@ -106,6 +106,11 @@ class AristonApi(private val usuario: String, private val clave: String) {
         peticion("POST", "$DATOS_VELIS/$gw/temperature", JSONObject().put("new", temp.toDouble()).toString())
     }
 
+    /** Enciende o apaga el termo (el cuerpo es un booleano JSON sin más). */
+    fun ponerEncendido(gw: String, encendido: Boolean) {
+        peticion("POST", "$DATOS_VELIS/$gw/switch", if (encendido) "true" else "false")
+    }
+
     fun ponerModo(gw: String, modo: Int) {
         peticion("POST", "$DATOS_VELIS/$gw/mode", JSONObject().put("new", modo).toString())
     }

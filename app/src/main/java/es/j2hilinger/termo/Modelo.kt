@@ -10,7 +10,18 @@ val DIAS_LARGO = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "s
 
 const val MODO_MANUAL = 1
 
-/** Un cambio programado: a una hora, unos días de la semana (0 = lunes … 6 = domingo), una consigna. */
+/** Qué hace un cambio programado. */
+enum class Accion(val clave: String, val texto: String) {
+    CONSIGNA("consigna", "Temperatura"),   // enciende (si estaba apagado) y fija la consigna
+    ENCENDER("encender", "Encender"),      // enciende con la última consigna
+    APAGAR("apagar", "Apagar");
+
+    companion object {
+        fun de(clave: String?): Accion = entries.firstOrNull { it.clave == clave } ?: CONSIGNA
+    }
+}
+
+/** Un cambio programado: a una hora, unos días de la semana (0 = lunes … 6 = domingo). */
 data class Evento(
     val hora: Int,
     val minuto: Int,
@@ -19,14 +30,56 @@ data class Evento(
     val activo: Boolean = true,
     val nota: String = "",
     val id: Long = nuevoId(),
+    val accion: Accion = Accion.CONSIGNA,
 ) {
     val horaTexto: String get() = String.format(Locale.ROOT, "%02d:%02d", hora, minuto)
     val minutoDelDia: Int get() = hora * 60 + minuto
+
+    /** Texto corto: «80 °C», «encender», «apagar». */
+    val descripcion: String
+        get() = when (accion) {
+            Accion.CONSIGNA -> "$temp °C"
+            Accion.ENCENDER -> "encender"
+            Accion.APAGAR -> "apagar"
+        }
 
     companion object {
         fun nuevoId(): Long = System.currentTimeMillis() * 1000 + Random.nextInt(1000)
     }
 }
+
+/** Lo que debe tener el termo: encendido o apagado y, si se conoce, la consigna. */
+data class Objetivo(val encendido: Boolean, val temp: Int?) {
+
+    /** «80 °C», «apagado» o «encendido». */
+    val descripcion: String
+        get() = when {
+            !encendido -> "apagado"
+            temp != null -> "$temp °C"
+            else -> "encendido"
+        }
+
+    /** «Termo a 80 °C», «Termo apagado», «Termo encendido». */
+    val frase: String
+        get() = when {
+            !encendido -> "Termo apagado"
+            temp != null -> "Termo a $temp °C"
+            else -> "Termo encendido"
+        }
+
+    /** Estado tras aplicar un cambio programado. Encender y apagar conservan la última consigna. */
+    fun tras(e: Evento): Objetivo = when (e.accion) {
+        Accion.CONSIGNA -> Objetivo(true, e.temp)
+        Accion.ENCENDER -> Objetivo(true, temp)
+        Accion.APAGAR -> Objetivo(false, temp)
+    }
+}
+
+/** El cambio que manda ahora, cuándo empezó y el estado que deja. */
+data class Vigente(val instante: LocalDateTime, val evento: Evento, val objetivo: Objetivo)
+
+/** Tramo de la semana en minutos (lunes 00:00 = 0) con el estado que debe tener el termo. */
+data class Tramo(val inicio: Int, val fin: Int, val objetivo: Objetivo)
 
 data class Config(
     val usuario: String = "",
@@ -40,7 +93,7 @@ data class Config(
     val notificarExitos: Boolean = false,
     val tempMin: Int = 40,
     val tempMax: Int = 80,
-    val vigilar: Boolean = true,            // comprobar cada cierto tiempo que nadie ha cambiado la consigna
+    val vigilar: Boolean = true,            // comprobar cada cierto tiempo que nadie ha cambiado el termo
     val intervaloVigilancia: Int = 30,      // minutos (Android no permite menos de 15)
     val eventos: List<Evento> = emptyList(),
 ) {
@@ -57,10 +110,10 @@ data class EstadoTermo(
     val leido: Long = 0L,
 )
 
-data class UltimoEnvio(val hora: Long, val temp: Int, val motivo: String, val ok: Boolean, val detalle: String)
+data class UltimoEnvio(val hora: Long, val texto: String, val motivo: String, val ok: Boolean, val detalle: String)
 
-/** La última consigna que ha mandado la app (del programa o un cambio inmediato). */
-data class Esperada(val temp: Int, val hora: Long, val motivo: String)
+/** Lo último que ha mandado la app (del programa o una orden manual). La vigilancia compara con esto. */
+data class Esperada(val objetivo: Objetivo, val hora: Long, val motivo: String)
 
 data class ResultadoVigilancia(val hora: Long, val texto: String, val ok: Boolean)
 
@@ -102,9 +155,18 @@ object Horario {
         return res.sortedBy { it.first }
     }
 
-    /** El último cambio que ya debería haberse aplicado: el que manda ahora. */
-    fun vigente(eventos: List<Evento>, ahora: LocalDateTime) =
-        ocurrencias(eventos, ahora.minusDays(7), ahora).lastOrNull()
+    /**
+     * El último cambio que ya debería haberse aplicado y el estado que deja. Se recorren dos
+     * semanas para que «Encender» sepa qué consigna había antes de apagar.
+     */
+    fun vigente(eventos: List<Evento>, ahora: LocalDateTime): Vigente? {
+        val occ = ocurrencias(eventos, ahora.minusDays(14), ahora)
+        if (occ.isEmpty()) return null
+        var objetivo = Objetivo(true, null)
+        for ((_, e) in occ) objetivo = objetivo.tras(e)
+        val (t, e) = occ.last()
+        return Vigente(t, e, objetivo)
+    }
 
     fun proximo(eventos: List<Evento>, ahora: LocalDateTime) =
         ocurrencias(eventos, ahora, ahora.plusDays(7)).firstOrNull()
@@ -116,29 +178,31 @@ object Horario {
             if (e.id == ignorarId || !e.activo || e.minutoDelDia != nuevo.minutoDelDia) continue
             val comunes = (e.dias intersect nuevo.dias).sorted()
             if (comunes.isNotEmpty()) {
-                return "Ya hay otro cambio a las ${e.horaTexto} (${e.temp} °C) el " +
+                return "Ya hay otro cambio a las ${e.horaTexto} (${e.descripcion}) el " +
                     comunes.joinToString(", ") { DIAS_LARGO[it] } + "."
             }
         }
         return null
     }
 
-    /** Tramos (minuto inicial, minuto final, consigna) de la semana; lunes 00:00 = 0. */
-    fun segmentos(eventos: List<Evento>): List<Triple<Int, Int, Int>> {
+    /** Tramos de la semana con el estado que debe tener el termo; lunes 00:00 = 0. */
+    fun segmentos(eventos: List<Evento>): List<Tramo> {
         val occ = eventos.filter { it.activo }
-            .flatMap { e -> e.dias.map { d -> (d * 1440 + e.minutoDelDia) to e.temp } }
+            .flatMap { e -> e.dias.map { d -> (d * 1440 + e.minutoDelDia) to e } }
             .sortedBy { it.first }
         if (occ.isEmpty()) return emptyList()
-        val segs = mutableListOf<Triple<Int, Int, Int>>()
-        var actual = occ.last().second      // el lunes a las 00:00 manda el último cambio de la semana
+        // Primera vuelta a la semana: con qué estado se llega al lunes a las 00:00.
+        var objetivo = Objetivo(true, null)
+        for ((_, e) in occ) objetivo = objetivo.tras(e)
+        val tramos = mutableListOf<Tramo>()
         var t0 = 0
-        for ((t, temp) in occ) {
-            if (t > t0) segs += Triple(t0, t, actual)
-            actual = temp
+        for ((t, e) in occ) {
+            if (t > t0) tramos += Tramo(t0, t, objetivo)
+            objetivo = objetivo.tras(e)
             t0 = t
         }
-        segs += Triple(t0, 7 * 1440, actual)
-        return segs
+        tramos += Tramo(t0, 7 * 1440, objetivo)
+        return tramos
     }
 
     fun ordenar(eventos: List<Evento>): List<Evento> =
@@ -154,18 +218,25 @@ object Horario {
     }
 
     /**
-     * Compara el estado leído con la consigna que debería tener. Devuelve qué está mal
-     * (para el aviso) o null si todo está bien.
+     * Compara el estado leído con lo que debería tener. Devuelve qué está mal (para el aviso)
+     * o null si todo está bien. Un dato que no se conoce no cuenta como error.
      */
-    fun discrepancia(estado: EstadoTermo, objetivo: Int, exigirManual: Boolean): String? {
-        val c = estado.consigna
-        val consignaMal = c != null && kotlin.math.abs(c - objetivo) >= 0.6
-        val modoMal = exigirManual && estado.modo != null && estado.modo != MODO_MANUAL
-        if (!consignaMal && !modoMal) return null
-        return buildList {
-            if (consignaMal) add("la consigna estaba en ${grados(c)}")
-            if (modoMal) add("el modo era «${textoModo(estado.modo)}»")
-        }.joinToString(" y ")
+    fun discrepancia(estado: EstadoTermo, objetivo: Objetivo, exigirManual: Boolean): String? {
+        val partes = mutableListOf<String>()
+        if (!objetivo.encendido) {
+            if (estado.encendido == true) partes += "estaba encendido"
+        } else {
+            if (estado.encendido == false) partes += "estaba apagado"
+            val t = objetivo.temp
+            val c = estado.consigna
+            if (t != null) {
+                if (c != null && kotlin.math.abs(c - t) >= 0.6) partes += "la consigna estaba en ${grados(c)}"
+                if (exigirManual && estado.modo != null && estado.modo != MODO_MANUAL) {
+                    partes += "el modo era «${textoModo(estado.modo)}»"
+                }
+            }
+        }
+        return partes.takeIf { it.isNotEmpty() }?.joinToString(" y ")
     }
 
     fun describir(t: LocalDateTime, e: Evento) = "${DIAS_LARGO[t.dayOfWeek.value - 1]} a las ${e.horaTexto}"

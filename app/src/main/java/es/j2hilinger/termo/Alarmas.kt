@@ -45,12 +45,12 @@ object Alarmas {
         alm.proximaAlarma = ms
     }
 
-    /** Envía la consigna que toca ahora según el programa. Devuelve la temperatura o null. */
-    fun aplicarVigente(ctx: Context, motivo: String): Int? {
+    /** Envía lo que toca ahora según el programa. Devuelve el estado enviado o null. */
+    fun aplicarVigente(ctx: Context, motivo: String): Objetivo? {
         val cfg = Almacen(ctx).config()
-        val (t, e) = Horario.vigente(cfg.eventos, LocalDateTime.now()) ?: return null
-        Envio.encolar(ctx, e.temp, "$motivo; vigente desde el ${Horario.describir(t, e)}")
-        return e.temp
+        val v = Horario.vigente(cfg.eventos, LocalDateTime.now()) ?: return null
+        Envio.encolar(ctx, v.objetivo, "$motivo; vigente desde el ${Horario.describir(v.instante, v.evento)}")
+        return v.objetivo
     }
 }
 
@@ -61,8 +61,8 @@ class AlarmaReceiver : BroadcastReceiver() {
         val cfg = Almacen(ctx).config()
         if (cfg.programacionActiva) {
             // Unos segundos de margen por si la alarma llega un instante antes de la hora exacta.
-            Horario.vigente(cfg.eventos, ahora.plusSeconds(5))?.let { (t, e) ->
-                Envio.encolar(ctx, e.temp, "programa del ${Horario.describir(t, e)}")
+            Horario.vigente(cfg.eventos, ahora.plusSeconds(5))?.let { v ->
+                Envio.encolar(ctx, v.objetivo, "programa del ${Horario.describir(v.instante, v.evento)}")
             }
         }
         Alarmas.reprogramar(ctx, ahora.plusSeconds(5))

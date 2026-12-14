@@ -21,7 +21,7 @@ Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila un APK n
    - **Alarmas exactas**: en Android 13 o posterior se concede solo; en Android 12 puede que tengas que permitirlo.
    - **Sin restricciones de batería**: muy recomendable para que el sistema no retrase los envíos.
    - **Notificaciones**: para avisarte si un envío falla.
-3. En la pantalla principal, edita el programa: **Añadir cambio**, toca un cambio para editarlo o eliminarlo, y usa el interruptor para activarlo o desactivarlo.
+3. En la pantalla principal, edita el programa. Cada cambio puede ser **Temperatura** (pone una consigna y, si estaba apagado, lo enciende), **Encender** (con la última consigna) o **Apagar**. Para editar el programa: **Añadir cambio**, toca un cambio para editarlo o eliminarlo, y usa el interruptor para activarlo o desactivarlo.
 
 ## Cómo funciona
 
@@ -30,7 +30,7 @@ Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila un APK n
 - Si no hay conexión o el servidor falla, **reintenta** solo (a 1, 2, 4 y 8 minutos) y, si no lo consigue, te avisa con una notificación.
 - Si el móvil estaba apagado a la hora de un cambio, al encenderlo aplica la consigna que corresponde.
 - **Vigilancia** (activada por defecto, cada 30 min; se puede cambiar en Ajustes): la app lee el termo y comprueba que tiene la última consigna que mandó ella (del programa o un cambio inmediato) y que sigue en Manual. Si alguien la ha cambiado desde la app oficial o desde el propio termo, **la vuelve a poner y te avisa** con una notificación. Con la programación en pausa, la vigilancia también se detiene.
-- **Cambio inmediato**: envía una consigna en el momento. Se mantiene hasta el siguiente cambio programado.
+- **Cambio inmediato**: envía una consigna, o enciende o apaga, en el momento. Se mantiene hasta el siguiente cambio programado.
 - **Programación activa**: si la desactivas, la app no envía nada automático. Al volver a activarla, aplica la consigna que toca.
 - **Registro** (icono de lista): todo lo que ha hecho la app.
 - La contraseña se guarda cifrada con el almacén de claves de Android.
